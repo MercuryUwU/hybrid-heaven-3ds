@@ -1,0 +1,54 @@
+From 87d29963a833ca3c3911744cd48002b69e910986 Mon Sep 17 00:00:00 2001
+From: Bryan Kruman <bryankruman@gmail.com>
+Date: Fri, 3 Jul 2026 23:57:38 -0400
+Subject: [PATCH 3/6] fix(overlays): don't erase reused func_map entries owned
+ by another section
+
+unload_overlay_by_id() erased func_map[func.offset + loaded_ram_addr] blindly by
+address. Games that stream overlays through a shared heap region (Beetle Adventure
+Racing) reuse addresses: after section A loads, section B can load over the same
+address and overwrite func_map[addr] with its own function. Erasing by address
+then deletes B's live entry, so a later call into B fails get_function() and the
+process aborts.
+
+Only erase a slot that still points to this section's function
+(func_map[addr] == func.func).
+
+Beetle Battle crashed here: an overlay unloading from 0x8010C100 was erasing
+uvlight's function registered at the reused 0x8010D5E0.
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+---
+ librecomp/src/overlays.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/librecomp/src/overlays.cpp b/librecomp/src/overlays.cpp
+index 5a0d2a1..91a959d 100644
+--- a/librecomp/src/overlays.cpp
++++ b/librecomp/src/overlays.cpp
+@@ -211,11 +211,20 @@ extern "C" void unload_overlay_by_id(uint32_t id) {
+     auto find_it = std::find_if(loaded_sections.begin(), loaded_sections.end(), [section_table_index](const LoadedSection& s) { return s.section_table_index == section_table_index; });
+ 
+     if (find_it != loaded_sections.end()) {
+-        // Determine where each function was loaded to and remove that entry from the function map
++        // Determine where each function was loaded to and remove that entry from the function map — but
++        // ONLY if the entry still points to this section's function. Overlays that stream through a shared
++        // heap region (e.g. Beetle Adventure Racing) can reuse an address: after this section loaded, a
++        // later overlay may have loaded over the same address and overwritten func_map[func_address] with
++        // its own function. Erasing blindly by address would delete that live entry, so a subsequent call
++        // to the still-loaded owner fails get_function() and the game aborts. (Beetle Battle: an overlay
++        // unloading from 0x8010C100 was erasing uvlight's function registered at the reused 0x8010D5E0.)
+         for (size_t func_index = 0; func_index < section.num_funcs; func_index++) {
+             const auto& func = section.funcs[func_index];
+             uint32_t func_address = func.offset + find_it->loaded_ram_addr;
+-            func_map.erase(func_address);
++            auto map_it = func_map.find(func_address);
++            if (map_it != func_map.end() && map_it->second == func.func) {
++                func_map.erase(map_it);
++            }
+         }
+         // Reset the section's address in the address table
+         section_addresses[section.index] = section.ram_addr;
+-- 
+2.43.0
+

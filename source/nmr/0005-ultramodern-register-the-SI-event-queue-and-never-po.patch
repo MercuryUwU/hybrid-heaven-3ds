@@ -1,0 +1,86 @@
+From 048d280202323eccc1d02d12d8fec24cd66dc7d0 Mon Sep 17 00:00:00 2001
+From: Daniel Gomes Vieira <danielruigomesvieira@gmail.com>
+Date: Mon, 7 Sep 2026 17:27:59 +0200
+Subject: [PATCH 5/6] ultramodern: register the SI event queue, and never post
+ to a null one
+
+osContStartQuery and osContStartReadData both call send_si_message()
+unconditionally, and that posts to events_context.si.mq. Nothing set it.
+
+A game that reaches these through libultra's own osContInit has already had
+that registration done, because libultra's version performs the SI transfers
+itself and installs the queue on the way. A game whose osContInit is replaced
+by this one never gets it: the message is enqueued with a null destination and
+the next osRecvMesg dereferences it while draining the external queue, faulting
+inside the runtime with nothing pointing back at the omission.
+
+osContInit now registers the queue it is passed for OS_EVENT_SI. That is the
+right queue: callers create one, hand it here, and block on it after each
+osContStartReadData. Dropping the message instead would be worse than the
+crash, because the caller blocks immediately after starting the read, so a
+dropped completion is a hang rather than a fault.
+
+send_si_message additionally refuses to enqueue when no queue is registered, so
+this class of mistake can no longer reach do_send as a null pointer.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013EpfdkovBCLiRMZy3Lzh3Y
+---
+ ultramodern/src/events.cpp |  6 ++++++
+ ultramodern/src/input.cpp  | 23 +++++++++++++++++++++++
+ 2 files changed, 29 insertions(+)
+
+diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
+index 90e44b9..7e02560 100644
+--- a/ultramodern/src/events.cpp
++++ b/ultramodern/src/events.cpp
+@@ -739,6 +739,12 @@ void ultramodern::submit_rsp_task(RDRAM_ARG PTR(OSTask) task_) {
+ }
+ 
+ void ultramodern::send_si_message() {
++    // No registered queue means nobody asked to hear about SI completions.
++    // Enqueueing anyway hands do_send a null pointer, which faults while
++    // draining rather than at the call that caused it.
++    if (events_context.si.mq == NULLPTR) {
++        return;
++    }
+     ultramodern::enqueue_external_message_src(events_context.si.mq, events_context.si.msg, false, ultramodern::EventMessageSource::Si);
+ }
+ 
+diff --git a/ultramodern/src/input.cpp b/ultramodern/src/input.cpp
+index 23228c7..3572361 100644
+--- a/ultramodern/src/input.cpp
++++ b/ultramodern/src/input.cpp
+@@ -99,6 +99,29 @@ extern "C" s32 osContInit(RDRAM_ARG PTR(OSMesgQueue) mq, u8* bitpattern, PTR(OSC
+ 
+     max_controllers = MAXCONTROLLERS;
+ 
++    // Register the caller's queue as the SI event queue.
++    //
++    // osContStartQuery and osContStartReadData below both call
++    // send_si_message() unconditionally, and that posts to
++    // events_context.si.mq -- which nothing here ever set. In a game that
++    // reaches this through libultra's own osContInit the registration has
++    // already happened, because that routine performs the SI transfers itself
++    // and installs the queue on the way; a game whose osContInit is replaced by
++    // this one never gets it. The message is then enqueued with a null
++    // destination and the next osRecvMesg dereferences it while draining the
++    // external queue, which crashes inside the runtime with nothing pointing
++    // back at the omission up here.
++    //
++    // Dropping the message instead would be worse than the crash: the caller
++    // blocks on that queue immediately after starting the read, so a dropped
++    // completion is a hang rather than a fault.
++    //
++    // The queue passed here is the right one to register. That is how the API
++    // is used -- the caller creates a queue, hands it to osContInit, and then
++    // blocks on it after each osContStartReadData -- and it is what libultra
++    // ends up with for the same reason.
++    osSetEventMesg(PASS_RDRAM OS_EVENT_SI, mq, (OSMesg)0);
++
+     __osContGetInitData(bitpattern, data);
+ 
+     return 0;
+-- 
+2.43.0
+

@@ -1,0 +1,16 @@
+diff --git a/recomp/hybrid-heaven.us.toml b/recomp/hybrid-heaven.us.toml
+index 0479805..4eb6ef4 100644
+--- a/recomp/hybrid-heaven.us.toml
++++ b/recomp/hybrid-heaven.us.toml
+@@ -43,6 +43,11 @@ stubs = [
+     # no MMU (no TLB-mapped code, docs/findings/phase-00.md). N64Recomp cannot
+     # translate cop0 register 10. Rayman 2 stubbed its TLB routines the same way.
+     "func_800304A0_310A0",
++    # 3DS (RECOMP_GPR32): libultra's 64-bit unsigned remainder helpers
++    # (__ull_rem-shaped: ld/ddivu/mfhi/dsra32). The host versions are registered
++    # at these addresses in platform/3ds/sections.cpp.
++    "func_80026E1C_27A1C",
++    "func_80026EC0_27AC0",
+ ]
+ 
+ ignored = [

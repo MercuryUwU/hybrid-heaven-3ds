@@ -1,0 +1,7 @@
+diff --git a/N64Recomp b/N64Recomp
+index 81213c1..e148110 160000
+--- a/N64Recomp
++++ b/N64Recomp
+@@ -1 +1 @@
+-Subproject commit 81213c1831fab2521a6a5459c67b63437d67e253
++Subproject commit e148110b8fdd87ce61e41331fb94aed866c7735c-dirty

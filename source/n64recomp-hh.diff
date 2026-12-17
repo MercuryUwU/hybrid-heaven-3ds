@@ -1,0 +1,55 @@
+diff --git a/RSPRecomp/src/rsp_recomp.cpp b/RSPRecomp/src/rsp_recomp.cpp
+index 518477d..67a31bb 100644
+--- a/RSPRecomp/src/rsp_recomp.cpp
++++ b/RSPRecomp/src/rsp_recomp.cpp
+@@ -576,7 +576,7 @@ bool process_instruction(size_t instr_index, const std::vector<rabbitizer::Instr
+ void write_indirect_jumps(std::ofstream& output_file, const BranchTargets& branch_targets, const std::string& output_function_name) {
+     fmt::print(output_file,
+         "do_indirect_jump:\n"
+-        "    switch ((jump_target | 0x1000) & {:#X}) {{ \n", rsp_mem_mask);
++        "    switch ((jump_target | 0x1000) & {:#X}) {{ \n", rsp_mem_mask & ~3u);
+     for (uint32_t branch_target: branch_targets.indirect_targets) {
+         fmt::print(output_file, "        case 0x{0:04X}: goto L_{0:04X};\n", branch_target);
+     }
+diff --git a/src/config.cpp b/src/config.cpp
+index 77d823c..e50c3ec 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -465,6 +465,9 @@ N64Recomp::Config::Config(const char* path) {
+         }
+ 
+         // Use trace mode if enabled (optional)
++        std::optional<bool> lookup_all_opt = input_data["use_lookup_for_all_function_calls"].value<bool>();
++        use_lookup_for_all_function_calls = lookup_all_opt.value_or(false);
++
+         std::optional<bool> trace_mode_opt = input_data["trace_mode"].value<bool>();
+         if (trace_mode_opt.has_value()) {
+             trace_mode = trace_mode_opt.value();
+diff --git a/src/config.h b/src/config.h
+index 8682ae6..7f236f2 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -45,6 +45,9 @@ namespace N64Recomp {
+         bool unpaired_lo16_warnings;
+         bool use_mdebug;
+         bool trace_mode;
++        // Route every function call through the runtime lookup. Needed for
++        // games whose resident code calls directly into overlays.
++        bool use_lookup_for_all_function_calls;
+         bool trace_skip_simple_leaves;
+         bool allow_exports;
+         bool strict_patch_mode;
+diff --git a/src/main.cpp b/src/main.cpp
+index a3c3af0..c0c16b6 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -528,6 +528,9 @@ int main(int argc, char** argv) {
+ 
+     // Propogate the trace mode parameter.
+     context.trace_mode = config.trace_mode;
++
++    // Route all calls through the runtime lookup when asked to.
++    context.use_lookup_for_all_function_calls = config.use_lookup_for_all_function_calls;
+     context.trace_skip_simple_leaves = config.trace_skip_simple_leaves;
+ 
+     // Apply any single-instruction patches.

@@ -1,0 +1,197 @@
+From e8bd10bd4a1253b50f7641d54522b1dbfb715872 Mon Sep 17 00:00:00 2001
+From: Daniel Gomes Vieira <danielruigomesvieira@gmail.com>
+Date: Tue, 8 Sep 2026 14:06:19 +0200
+Subject: [PATCH 6/6] librecomp: let the port own a failed function lookup, and
+ say what led there
+
+get_function printed one line, asserted, and called std::exit. All three
+halves of that are wrong for a threaded program.
+
+The line goes to stderr, which a port may well have replaced with a pipe
+drained by another thread; a line printed moments before the process dies
+is still sitting in that pipe when it goes. The assert is compiled out of
+every release build. And std::exit, called from a game thread, runs the
+atexit table and every static destructor underneath a live renderer, audio
+device and window -- so the program's response to one fatal error is a
+second one, in teardown, and that is the crash that gets reported. Rayman
+2 produced exactly that: an access violation at [null+0x2c] inside the C
+runtime's exit path, with the real fault -- a call to address 0 -- lost in
+a pipe.
+
+A port can now install a handler and end the process however it likes. The
+old path still follows if it returns or if none is installed.
+
+The second half is what makes such a report worth reading. The failing
+address is almost always 0, and 0 is the same 0 wherever it came from;
+what says WHERE in the game it happened is the calls that worked
+immediately before, and this function is the one place every indirect call
+in a recompiled program passes through. It keeps the last 32 addresses
+each thread resolved, and get_lookup_history reads them back.
+
+Per-thread rather than shared: a fault happens on one thread and is not
+helped by three others interleaved into it, and an uncontended thread_local
+is cheaper on a path taken by every jalr and every jump table. Runs of one
+address are collapsed with a count, so a callback invoked from a loop
+cannot flush the window and leave 32 copies of itself. The cost added to a
+lookup is a compare and two stores, beside the hash-map probe that was
+already happening.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016RDKLmbJ6orNAVxbudva4t
+---
+ librecomp/include/librecomp/overlays.hpp | 46 +++++++++++++++
+ librecomp/src/overlays.cpp               | 74 ++++++++++++++++++++++++
+ 2 files changed, 120 insertions(+)
+
+diff --git a/librecomp/include/librecomp/overlays.hpp b/librecomp/include/librecomp/overlays.hpp
+index 35703bd..244773d 100644
+--- a/librecomp/include/librecomp/overlays.hpp
++++ b/librecomp/include/librecomp/overlays.hpp
+@@ -45,6 +45,52 @@ namespace recomp {
+ 
+         void add_loaded_function(int32_t ram_addr, recomp_func_t* func);
+ 
++        // Called when get_function cannot resolve an address, instead of
++        // exiting.
++        //
++        // The default -- print a line and std::exit -- is wrong for any port
++        // with threads, which is all of them: exit() runs the atexit table and
++        // every static destructor underneath a renderer, an audio device and a
++        // window that are all still live, so the process usually dies a second
++        // time in teardown and reports THAT. A port that installs a handler
++        // here gets to say what happened and leave the way it chooses.
++        //
++        // The handler is not expected to return. If it does, the default
++        // behaviour follows.
++        using lookup_failure_handler_t = void(int32_t addr);
++        void set_lookup_failure_handler(lookup_failure_handler_t* handler);
++
++        // The addresses this thread most recently called indirectly.
++        //
++        // When a lookup fails there is nothing in the failure worth reading:
++        // the address is usually 0, and 0 is the same 0 wherever it came from.
++        // What says WHERE in the game it happened is the calls that worked
++        // immediately before it, and get_function is the one place every
++        // indirect call in the recompiled program passes through.
++        //
++        // The history is per-thread, which is both cheaper (no contention on a
++        // path taken by every jalr and every jump table) and more useful: a
++        // fault happens on one thread, and that thread's own call history is
++        // not improved by having three others shuffled into it.
++        //
++        // A run of the same address -- a callback invoked from a loop -- is
++        // collapsed to one entry with a count rather than filling the ring, so
++        // the window covers real history instead of one hot loop.
++        struct LookupHistoryEntry {
++            uint32_t address;
++            uint32_t repeats;
++        };
++
++        // How many entries are kept. Reading fewer is fine; reading more just
++        // returns what there is.
++        inline constexpr size_t lookup_history_capacity = 32;
++
++        // Copies this thread's history into `out`, oldest first, and returns
++        // how many entries were written. MUST be called on the thread whose
++        // history is wanted -- from a crash handler, that is the faulting
++        // thread, which is the one that matters.
++        size_t get_lookup_history(LookupHistoryEntry* out, size_t max);
++
+         struct BasePatchedFunction {
+             size_t patch_section;
+             size_t function_index;
+diff --git a/librecomp/src/overlays.cpp b/librecomp/src/overlays.cpp
+index 91a959d..a22dc16 100644
+--- a/librecomp/src/overlays.cpp
++++ b/librecomp/src/overlays.cpp
+@@ -370,13 +370,87 @@ recomp_func_t* recomp::overlays::get_func_by_section_rom_function_vram(uint32_t
+     return get_func_by_section_index_function_offset(find_section_it->second, func_offset);
+ }
+ 
++static recomp::overlays::lookup_failure_handler_t* lookup_failure_handler = nullptr;
++
++// This thread's recent indirect-call history. See overlays.hpp for why it is
++// per-thread and why runs are collapsed.
++//
++// The capacity is a power of two so the wrap is a mask rather than a division,
++// which matters: this sits on the path taken by every indirect call the
++// recompiled game makes. The whole cost added to a lookup is a compare against
++// the previous entry and, when it differs, two stores -- next to the hash-map
++// probe that was already happening, it does not register.
++namespace {
++    constexpr size_t lookup_history_mask = recomp::overlays::lookup_history_capacity - 1;
++    static_assert((recomp::overlays::lookup_history_capacity & lookup_history_mask) == 0,
++                  "lookup_history_capacity must be a power of two");
++
++    thread_local recomp::overlays::LookupHistoryEntry lookup_history[recomp::overlays::lookup_history_capacity] = {};
++
++    // Entries ever written, not entries held: the low bits index the ring and
++    // the whole value says how much of it is populated.
++    thread_local uint64_t lookup_history_written = 0;
++
++    inline void record_lookup(int32_t addr) {
++        const uint32_t address = static_cast<uint32_t>(addr);
++
++        if (lookup_history_written != 0) {
++            recomp::overlays::LookupHistoryEntry& last =
++                lookup_history[(lookup_history_written - 1) & lookup_history_mask];
++            if (last.address == address) {
++                last.repeats++;
++                return;
++            }
++        }
++
++        recomp::overlays::LookupHistoryEntry& slot =
++            lookup_history[lookup_history_written & lookup_history_mask];
++        slot.address = address;
++        slot.repeats = 1;
++        lookup_history_written++;
++    }
++}
++
++size_t recomp::overlays::get_lookup_history(LookupHistoryEntry* out, size_t max) {
++    const uint64_t written = lookup_history_written;
++    size_t held = static_cast<size_t>(written < lookup_history_capacity ? written : lookup_history_capacity);
++    if (held > max) {
++        held = max;
++    }
++    for (size_t i = 0; i < held; i++) {
++        out[i] = lookup_history[(written - held + i) & lookup_history_mask];
++    }
++    return held;
++}
++
++void recomp::overlays::set_lookup_failure_handler(lookup_failure_handler_t* handler) {
++    lookup_failure_handler = handler;
++}
++
+ extern "C" recomp_func_t * get_function(int32_t addr) {
+     auto func_find = func_map.find(addr);
+     if (func_find == func_map.end()) {
++        // Give the port the failure before doing anything drastic with it.
++        //
++        // This is not a recoverable condition -- the recompiled game has just
++        // called through a pointer that resolves to nothing, most often a plain
++        // 0 -- but it IS a diagnosable one, and the three lines below diagnose
++        // it badly. `assert` is compiled out of a release build, and
++        // `std::exit` called from a game thread runs the atexit table and every
++        // static destructor while the renderer, the audio device and the window
++        // are still using them; the process then dies a second time in
++        // teardown, and that second death is the crash the player reports.
++        //
++        // A handler installed here is expected to record what happened and end
++        // the process itself, which is why nothing follows it but the old path.
++        if (lookup_failure_handler != nullptr) {
++            lookup_failure_handler(addr);
++        }
+         fprintf(stderr, "Failed to find function at 0x%08X\n", addr);
+         assert(false);
+         std::exit(EXIT_FAILURE);
+     }
++    record_lookup(addr);
+     return func_find->second;
+ }
+ 
+-- 
+2.43.0
+

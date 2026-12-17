@@ -1,0 +1,73 @@
+From ede20119cf047a127e30aa89c0a590f98a7a4be8 Mon Sep 17 00:00:00 2001
+From: Daniel Gomes Vieira <danielruigomesvieira@gmail.com>
+Date: Mon, 7 Sep 2026 16:14:51 +0200
+Subject: [PATCH 4/6] ultramodern: give OSThreadState libultra's ABI values,
+ not 0..3
+
+OSThread lives in RDRAM and recompiled games read `state` out of it directly,
+so these values are part of the ABI rather than an internal detail. libultra
+defines them as bit flags -- OS_STATE_STOPPED 1, RUNNABLE 2, RUNNING 4,
+WAITING 8 -- and game code compares against those numbers.
+
+The enum was declared without initialisers, so it ran 0,1,2,3. That made
+QUEUED == 1, which collides with libultra's OS_STATE_STOPPED. A game that
+starts a thread and then polls it, waiting for it to stop, sees "stopped" the
+instant the scheduler queues it.
+
+Rayman 2 does exactly that. Its idle thread starts the game thread and then
+spins on that thread's state field, taking a "the game thread died" trap if it
+ever reads STOPPED. Under this enumeration it took that trap during boot on
+every run, which is what a port of it fails on before anything renders.
+
+Verified by observation rather than inference: dumping the polled address at
+runtime showed an OSThread whose state halfword read 1 while the thread was in
+fact running, and with these values the idle thread spins as it should and the
+trap is never reached.
+
+Every use of the field inside ultramodern is symbolic (OSThreadState::STOPPED /
+QUEUED), and the only numeric comparisons on a member named `state` elsewhere
+in the tree belong to the unrelated VI state flags, so the change is confined
+to this boundary.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013EpfdkovBCLiRMZy3Lzh3Y
+---
+ ultramodern/include/ultramodern/ultra64.h | 21 +++++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/ultramodern/include/ultramodern/ultra64.h b/ultramodern/include/ultramodern/ultra64.h
+index 0a95e4d..0f9b8b0 100644
+--- a/ultramodern/include/ultramodern/ultra64.h
++++ b/ultramodern/include/ultramodern/ultra64.h
+@@ -87,11 +87,24 @@ typedef u64	OSTime;
+ 
+ typedef struct UltraThreadContext UltraThreadContext;
+ 
++// These values are part of the ABI, not an internal detail: OSThread lives in
++// RDRAM and games read `state` directly. libultra defines them as bit flags,
++// and a recompiled game compares against those numbers, so the enum has to use
++// them rather than a convenient 0..3.
++//
++// The default enumeration was 0,1,2,3, which made QUEUED == 1 -- and libultra's
++// OS_STATE_STOPPED is also 1. A game that polls a thread it has just started,
++// waiting for it to stop, therefore saw "stopped" the moment the scheduler
++// queued it. Rayman 2's idle thread does exactly that, and took its
++// "game thread died" trap during boot every time.
++//
++// Every use inside ultramodern is symbolic, so the numbers only matter at this
++// boundary.
+ typedef enum {
+-    STOPPED,
+-    QUEUED,
+-    RUNNING,
+-    BLOCKED
++    STOPPED = 1, // OS_STATE_STOPPED
++    QUEUED  = 2, // OS_STATE_RUNNABLE -- queued to run, not yet running
++    RUNNING = 4, // OS_STATE_RUNNING
++    BLOCKED = 8  // OS_STATE_WAITING
+ } OSThreadState;
+ 
+ typedef struct OSThread_t {
+-- 
+2.43.0
+

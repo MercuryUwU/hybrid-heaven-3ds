@@ -1,0 +1,14 @@
+Hybrid Heaven 3DS v0.1 build (from scratch, Linux)
+1. git clone https://github.com/danielgomesvieira2000/hybrid-heaven-recomp (467bd1b) ; apply hh-recomp-toml.diff
+   (stubs the two 64-bit remainder helpers; host versions in platform/3ds/sections.cpp).
+2. lib/N64ModernRuntime = upstream N64Recomp/N64ModernRuntime cdf5abb (+ submodules), then
+   bash lib/rt64-3ds/nmr-patches/apply.sh lib/N64ModernRuntime ; git am nmr/*.patch
+   (save states 0048/0049 + HH fork fixes: overlay unload, OSThreadState values, SI queue, lookup failure handler).
+3. lib/rt64-3ds = oneup03/rt64-3ds 7cfc856 (+ submodules) + rt64-3ds-hh-v0.1.diff (= Quest 64 v0.4 renderer/menu changes).
+4. python3 tools/patch_rsprecomp.py ; python3 tools/patch_n64recomp.py ; build N64Recomp + RSPRecomp
+   in lib/N64ModernRuntime/N64Recomp/build-linux ; bash tools/wsl_setup_splat.sh ; apt binutils-mips-linux-gnu.
+5. Put the USA ROM at rom.z64 ; python3 tools/unpack_rom.py rom.z64 ; bash tools/regenerate.sh
+6. Copy platform/3ds ; cmake -S platform/3ds -B build-3ds -G Ninja -DCMAKE_TOOLCHAIN_FILE=<abs>/lib/rt64-3ds/cmake/devkitARM-3ds.cmake
+   -DPICASSO_EXE -DBIN2S_EXE -DSMDHTOOL_EXE -DTDSXTOOL_EXE (devkitPro tools) -DBANNERTOOL_EXE -DMAKEROM_EXE ;
+   cmake --build build-3ds ; cmake --build build-3ds --target HybridHeaven3DS_cia
+Icon/banner: platform/3ds/icon-tools (hh_lib.py SDF render, mk_hh_mesh.py -> glTF -> pycgfx banner.cgfx).
