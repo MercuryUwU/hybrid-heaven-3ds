@@ -10,7 +10,8 @@ Donations are very much appreciated, but never required: ☕ [ko-fi.com/mercuryu
 
 ## Download
 
-- [Download 0.1 from Releases](../../releases/latest) (`.cia` for FBI and `.3dsx` for the Homebrew Launcher), or [directly from this repo](downloads/HybridHeaven-3DS-v0.1.zip).
+- [Download 0.1 (.zip, 9.2 MB)](https://github.com/MercuryUwU/hybrid-heaven-3ds/raw/main/downloads/HybridHeaven-3DS-v0.1.zip): `.cia` for FBI and `.3dsx` for the Homebrew Launcher. Also on the [Releases page](../../releases/latest).
+- [Download only the .cia (5.8 MB)](https://github.com/MercuryUwU/hybrid-heaven-3ds/raw/main/downloads/HybridHeaven.cia): a direct link, so it also works with FBI's *Remote Install* (scan a QR code of this link).
 
 **No game is included.** You need your own Hybrid Heaven (USA) ROM, dumped from your own cartridge. Please don't ask for ROMs or post them in issues.
 
