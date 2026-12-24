@@ -18,23 +18,16 @@ Donations are very much appreciated, but never required: ☕ [ko-fi.com/mercuryu
 Your 3DS needs custom firmware (Luma3DS).
 1. Copy the `3ds` folder to the root of your SD card.
 2. Put your Hybrid Heaven (USA) ROM (.z64/.v64/.n64, any name) in `/3ds/HybridHeaven/` (or `/roms/n64/`). Only the USA version works.
+   Optional: to run with the Expansion Pak, put `HH_EXPANSION_PAK=1` in `/3ds/HybridHeaven/env.txt`.
 3. Install `HybridHeaven.cia` with FBI, or start the .3dsx from the Homebrew Launcher.
 
 ## New in 0.1
 - First release: boots straight into the game.
 - Controller Pak saves in `/3ds/HybridHeaven/saves/`.
-- Save states on the bottom screen (Game page: State slot, Save state, Load state).
+- Save states on the bottom screen (Game page: State slot, Save state, Load state). They last until the console is powered off, so use the in-game save for anything important.
 
 ## Fixed
 - First release, nothing fixed yet.
-
-## Known issues
-- Early build: only lightly tested. Please report anything odd.
-- Save states are lost when the console is powered off. Use the in-game save for anything important.
-- The game runs without the Expansion Pak (normal 320x240 mode). To try it with the Expansion Pak, put `HH_EXPANSION_PAK=1` in `/3ds/HybridHeaven/env.txt`.
-- The picture keeps the game's own 4:3 frame with its border.
-- No rumble.
-- Old 3DS / 3DS XL / 2DS: not tested, most likely too slow.
 
 ## Controls
 
