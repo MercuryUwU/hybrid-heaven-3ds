@@ -1,6 +1,6 @@
 # Hybrid Heaven for 3DS
 
-> **Early test build, version 0.1.** Hybrid Heaven (N64, USA) running natively on New 3DS / New 2DS XL. Not an emulator: the PC recompilation *Hybrid Heaven: Recompiled* rebuilt for the 3DS with the rt64-3ds renderer.
+> **Version 1.0.** Hybrid Heaven (N64, USA) running natively on New 3DS / New 2DS XL. Not an emulator: the PC recompilation *Hybrid Heaven: Recompiled* rebuilt for the 3DS with the rt64-3ds renderer.
 
 ![cover](images/cover.png)
 
@@ -10,7 +10,7 @@ Donations are very much appreciated, but never required: ☕ [ko-fi.com/mercuryu
 
 ## Download
 
-- [Download 0.1 from Releases](../../releases/latest) (`.cia` for FBI and `.3dsx` for the Homebrew Launcher), or [directly from this repo](downloads/HybridHeaven-3DS-v0.1.zip).
+- [Download 1.0 from Releases](../../releases/latest) (`.cia` for FBI and `.3dsx` for the Homebrew Launcher), or [directly from this repo](downloads/HybridHeaven-3DS-v1.0.zip).
 
 **No game is included.** You need your own Hybrid Heaven (USA) ROM, dumped from your own cartridge. Please don't ask for ROMs or post them in issues.
 
@@ -21,13 +21,11 @@ Your 3DS needs custom firmware (Luma3DS).
    Optional: to run with the Expansion Pak, put `HH_EXPANSION_PAK=1` in `/3ds/HybridHeaven/env.txt`.
 3. Install `HybridHeaven.cia` with FBI, or start the .3dsx from the Homebrew Launcher.
 
-## New in 0.1
-- First release: boots straight into the game.
+## New in 1.0
+- First full release: the same build as 0.1, with a new version number.
+- Boots straight into the game.
 - Controller Pak saves in `/3ds/HybridHeaven/saves/`.
 - Save states on the bottom screen (Game page: State slot, Save state, Load state). They last until the console is powered off, so use the in-game save for anything important.
-
-## Fixed
-- First release, nothing fixed yet.
 
 ## Controls
 

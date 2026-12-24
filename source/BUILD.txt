@@ -12,3 +12,5 @@ Hybrid Heaven 3DS v0.1 build (from scratch, Linux)
    -DPICASSO_EXE -DBIN2S_EXE -DSMDHTOOL_EXE -DTDSXTOOL_EXE (devkitPro tools) -DBANNERTOOL_EXE -DMAKEROM_EXE ;
    cmake --build build-3ds ; cmake --build build-3ds --target HybridHeaven3DS_cia
 Icon/banner: platform/3ds/icon-tools (hh_lib.py SDF render, mk_hh_mesh.py -> glTF -> pycgfx banner.cgfx).
+
+v1.0 (2026-12-24): the v0.1 build with only the version number changed.
